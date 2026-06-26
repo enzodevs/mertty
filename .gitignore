@@ -1,0 +1,13 @@
+# build output
+/mertty
+/dist/
+
+# go
+*.test
+*.out
+coverage.*
+
+# editors / os
+.DS_Store
+.idea/
+.vscode/
