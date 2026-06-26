@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 const usage = `mertty — browse mermaid diagrams in your terminal, sized to your pane.
@@ -93,7 +93,7 @@ func main() {
 	}
 
 	initColor(true, noColor, forceColor)
-	p := tea.NewProgram(newModel(file, blocks), tea.WithAltScreen())
+	p := tea.NewProgram(newModel(file, blocks))
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "mertty: %v\n", err)
 		os.Exit(1)

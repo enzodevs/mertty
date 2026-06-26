@@ -5,8 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 const (
@@ -20,7 +21,7 @@ const (
 type rkey struct{ block, x, y int }
 
 // model is the Bubble Tea state. The current diagram is re-rendered to fit the
-// pane whenever the window resizes; renders are cached so resizing stays cheap.
+// pane on every resize, then handed to a viewport that scrolls it.
 type model struct {
 	file   string
 	blocks []block
@@ -29,10 +30,9 @@ type model struct {
 	w, h    int  // terminal size
 	px, py  int  // current node spacing
 	autofit bool // re-fit spacing on resize, vs manual zoom
+	help    bool
 
-	xoff, yoff int // scroll offsets, used only when a diagram overflows
-	help       bool
-
+	vp    viewport.Model
 	cache map[rkey]rendered
 }
 
@@ -42,6 +42,7 @@ func newModel(file string, blocks []block) model {
 		blocks:  blocks,
 		autofit: true,
 		py:      1,
+		vp:      viewport.New(),
 		cache:   map[rkey]rendered{},
 	}
 }
@@ -66,73 +67,87 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refit()
 		return m, nil
 
-	case tea.KeyMsg:
-		key := msg.String()
-		if key == "ctrl+c" || key == "q" {
-			return m, tea.Quit
-		}
-		if m.help {
-			if key == "?" || key == "esc" {
-				m.help = false
-			}
-			return m, nil
-		}
-		switch key {
-		case "?":
-			m.help = true
-		case "esc":
-			return m, tea.Quit
-		case "up", "k":
-			m.yoff--
-		case "down", "j":
-			m.yoff++
-		case "left", "h":
-			m.xoff -= hStep
-		case "right", "l":
-			m.xoff += hStep
-		case "pgup", "b":
-			m.yoff -= max(1, m.viewH()-1)
-		case "pgdown", "f", " ":
-			m.yoff += max(1, m.viewH()-1)
-		case "home", "g":
-			m.xoff, m.yoff = 0, 0
-		case "end", "G":
-			r := m.at(m.px, m.py)
-			m.yoff = r.h
-		case "n", "]", "tab":
-			if m.cur < len(m.blocks)-1 {
-				m.cur++
-				m.xoff, m.yoff = 0, 0
-				m.refit()
-			}
-		case "p", "[", "shift+tab":
-			if m.cur > 0 {
-				m.cur--
-				m.xoff, m.yoff = 0, 0
-				m.refit()
-			}
-		case "+", "=":
-			m.zoom(+1)
-		case "-", "_":
-			m.zoom(-1)
-		case "0", "f0":
-			m.autofit = true
-			m.refit()
-		}
-		m.clamp()
-		return m, nil
+	case tea.MouseWheelMsg:
+		var cmd tea.Cmd
+		m.vp, cmd = m.vp.Update(msg)
+		return m, cmd
+
+	case tea.KeyPressMsg:
+		return m.onKey(msg.String())
 	}
 	return m, nil
 }
 
-// refit chooses node spacing for the current pane (when auto-fitting) and
-// resets scroll into bounds.
+func (m model) onKey(key string) (tea.Model, tea.Cmd) {
+	if key == "ctrl+c" || key == "q" {
+		return m, tea.Quit
+	}
+	if m.help {
+		if key == "?" || key == "esc" {
+			m.help = false
+		}
+		return m, nil
+	}
+
+	switch key {
+	case "?":
+		m.help = true
+	case "esc":
+		return m, tea.Quit
+	case "up", "k":
+		m.vp.ScrollUp(1)
+	case "down", "j":
+		m.vp.ScrollDown(1)
+	case "left", "h":
+		m.vp.ScrollLeft(hStep)
+	case "right", "l":
+		m.vp.ScrollRight(hStep)
+	case "pgup", "b":
+		m.vp.PageUp()
+	case "pgdown", "f", " ":
+		m.vp.PageDown()
+	case "home", "g":
+		m.vp.GotoTop()
+		m.vp.SetXOffset(0)
+	case "end", "G":
+		m.vp.GotoBottom()
+	case "n", "]", "tab":
+		if m.cur < len(m.blocks)-1 {
+			m.cur++
+			m.resetView()
+		}
+	case "p", "[", "shift+tab":
+		if m.cur > 0 {
+			m.cur--
+			m.resetView()
+		}
+	case "+", "=":
+		m.zoom(+1)
+	case "-", "_":
+		m.zoom(-1)
+	case "0":
+		m.autofit = true
+		m.refit()
+	}
+	return m, nil
+}
+
+// refit chooses node spacing for the current pane (when auto-fitting), sizes the
+// viewport, and loads the rendered diagram into it.
 func (m *model) refit() {
 	if m.autofit {
 		m.px = m.fitAxis(true, m.w, maxFitX)
 		m.py = m.fitAxis(false, m.viewH(), maxFitY)
 	}
-	m.clamp()
+	m.vp.SetWidth(m.w)
+	m.vp.SetHeight(m.viewH())
+	m.vp.SetContent(m.buildContent(m.at(m.px, m.py)))
+}
+
+func (m *model) resetView() {
+	m.refit()
+	m.vp.GotoTop()
+	m.vp.SetXOffset(0)
 }
 
 // fitAxis binary-searches the largest spacing whose rendered size still fits
@@ -161,50 +176,46 @@ func (m *model) zoom(delta int) {
 	m.autofit = false
 	m.px = clampInt(m.px+delta, 0, maxZoom)
 	m.py = clampInt(m.py+delta, 0, maxZoom/2)
-	m.clamp()
+	m.refit()
 }
 
-func (m model) View() string {
-	if m.w == 0 || m.h == 0 {
-		return "loading…"
-	}
-	if m.help {
-		return m.helpView()
-	}
-
-	r := m.at(m.px, m.py)
+// buildContent centers the diagram in the pane (the viewport does not center on
+// its own) and colors it. Padding is plain, so widths stay correct.
+func (m model) buildContent(r rendered) string {
 	lines := strings.Split(m.content(r), "\n")
-	cw, _ := dims(strings.Join(lines, "\n"))
-	viewH, viewW := m.viewH(), m.w
-
-	// Center the diagram when it fits; otherwise pin to the top-left and scroll.
-	topPad, leftPad := 0, 0
-	if len(lines) < viewH {
-		topPad = (viewH - len(lines)) / 2
-	}
-	if cw < viewW {
-		leftPad = (viewW - cw) / 2
-	}
-
-	var b strings.Builder
-	for row := 0; row < viewH; row++ {
-		var out string
-		if src := m.yoff + row - topPad; src >= 0 && src < len(lines) {
-			runes := []rune(lines[src])
-			if leftPad > 0 {
-				out = strings.Repeat(" ", leftPad) + string(runes)
-			} else if m.xoff < len(runes) {
-				out = string(runes[m.xoff:min(m.xoff+viewW, len(runes))])
-			}
+	cw := 0
+	for _, ln := range lines {
+		if n := len([]rune(ln)); n > cw {
+			cw = n
 		}
-		if pad := viewW - len([]rune(out)); pad > 0 {
-			out += strings.Repeat(" ", pad)
-		}
-		b.WriteString(colorize(out))
-		b.WriteByte('\n')
 	}
-	b.WriteString(m.statusBar(r))
-	return b.String()
+	if cw < m.w {
+		pad := strings.Repeat(" ", (m.w-cw)/2)
+		for i := range lines {
+			lines[i] = pad + lines[i]
+		}
+	}
+	if vh := m.viewH(); len(lines) < vh {
+		lines = append(make([]string, (vh-len(lines))/2), lines...)
+	}
+	return colorize(strings.Join(lines, "\n"))
+}
+
+func (m model) View() tea.View {
+	var content string
+	switch {
+	case m.w == 0 || m.h == 0:
+		content = "loading…"
+	case m.help:
+		content = m.helpView()
+	default:
+		content = m.vp.View() + "\n" + m.statusBar(m.at(m.px, m.py))
+	}
+
+	v := tea.NewView(content)
+	v.AltScreen = true
+	v.MouseMode = tea.MouseModeCellMotion
+	return v
 }
 
 // content returns the lines to show for a render: its art, a friendly error,
@@ -229,17 +240,6 @@ func (m model) viewH() int {
 	return 1
 }
 
-// clamp keeps scroll offsets inside the current diagram, and zeroes them when
-// the diagram fits (so centering can take over).
-func (m *model) clamp() {
-	r := m.at(m.px, m.py)
-	lines := strings.Split(m.content(r), "\n")
-	cw, _ := dims(strings.Join(lines, "\n"))
-
-	m.yoff = clampInt(m.yoff, 0, max(0, len(lines)-m.viewH()))
-	m.xoff = clampInt(m.xoff, 0, max(0, cw-m.w))
-}
-
 func (m model) statusBar(r rendered) string {
 	mode := "fit"
 	if !m.autofit {
@@ -256,7 +256,7 @@ func (m model) statusBar(r rendered) string {
 		filepath.Base(m.file), m.cur+1, len(m.blocks), mode, m.px, m.py, hint)
 	right := " +/-: zoom · n/p: next · ?: help · q: quit "
 
-	gap := m.w - lipgloss.Width(left) - lipgloss.Width(right)
+	gap := m.w - runeLen(left) - runeLen(right)
 	var bar string
 	if gap >= 0 {
 		bar = left + strings.Repeat(" ", gap) + right
@@ -279,6 +279,7 @@ func (m model) helpView() string {
 		"   + / -                  zoom in / out (spread or compact nodes)",
 		"   0                      back to auto-fit",
 		"   arrows / h j k l       scroll when a diagram overflows",
+		"   mouse wheel            scroll vertically",
 		"   PgUp PgDn  b f         page up / down",
 		"   g / G                  jump to top / bottom",
 		"   n / p   ] [  Tab       next / previous diagram",
@@ -298,6 +299,8 @@ func (m model) helpView() string {
 	}
 	return b.String()
 }
+
+func runeLen(s string) int { return len([]rune(s)) }
 
 func clampInt(v, lo, hi int) int {
 	if v < lo {

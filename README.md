@@ -77,6 +77,7 @@ and runs fine where there is no terminal.
 | `+` / `-` | zoom in or out by hand |
 | `0` | return to auto-fit |
 | `arrows` / `h j k l` | scroll a diagram that overflows |
+| mouse wheel | scroll vertically |
 | `g` / `G` | jump to top or bottom |
 | `n` / `p` (`]` `[` `Tab`) | next or previous diagram |
 | `?` | help |
@@ -101,8 +102,10 @@ shrinking further. Diagrams with room to breathe resize live.
 ## Credits
 
 Rendering by [`mermaid-ascii`](https://github.com/AlexanderGrooff/mermaid-ascii)
-from Alexander Grooff. The TUI uses [Bubble Tea](https://github.com/charmbracelet/bubbletea)
-and [Lip Gloss](https://github.com/charmbracelet/lipgloss) from Charm.
+from Alexander Grooff. The TUI is built on Charm's v2 line:
+[Bubble Tea](https://github.com/charmbracelet/bubbletea),
+[Bubbles](https://github.com/charmbracelet/bubbles) (viewport), and
+[Lip Gloss](https://github.com/charmbracelet/lipgloss).
 
 ## License
 
