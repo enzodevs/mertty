@@ -24,6 +24,7 @@ Interactive keys:
   g / G           top / bottom                 ?     help
   q               quit
 
+Color is on by default. Set NO_COLOR or pass --no-color to turn it off.
 Rendering is pure terminal text (no images) via mermaid-ascii.`
 
 // version is overridable at build time with -ldflags "-X main.version=...".
@@ -37,6 +38,8 @@ func main() {
 	}
 
 	width := 0
+	noColor := false
+	forceColor := false
 	file := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -46,6 +49,10 @@ func main() {
 		case "-v", "--version", "version":
 			fmt.Println("mertty " + version)
 			return
+		case "--no-color":
+			noColor = true
+		case "--color":
+			forceColor = true
 		case "-w", "--width":
 			i++
 			if i >= len(args) {
@@ -80,10 +87,12 @@ func main() {
 	}
 
 	if width > 0 {
+		initColor(false, noColor, forceColor)
 		printFitted(file, blocks, width)
 		return
 	}
 
+	initColor(true, noColor, forceColor)
 	p := tea.NewProgram(newModel(file, blocks), tea.WithAltScreen())
 	if _, err := p.Run(); err != nil {
 		fmt.Fprintf(os.Stderr, "mertty: %v\n", err)
@@ -96,13 +105,17 @@ func main() {
 func printFitted(file string, blocks []block, width int) {
 	name := filepath.Base(file)
 	for i, b := range blocks {
-		fmt.Printf("\x1b[2m── %s · diagram %d/%d ──\x1b[0m\n", name, i+1, len(blocks))
+		header := fmt.Sprintf("── %s · diagram %d/%d ──", name, i+1, len(blocks))
+		if useColor {
+			header = "\x1b[2m" + header + "\x1b[0m"
+		}
+		fmt.Println(header)
 		_, r := fitPadX(b.raw, width, maxFitX)
 		if r.err != "" {
 			fmt.Printf("  (could not render: %s)\n\n", r.err)
 			continue
 		}
-		fmt.Println(r.art)
+		fmt.Println(colorize(r.art))
 		fmt.Println()
 	}
 }

@@ -200,7 +200,7 @@ func (m model) View() string {
 		if pad := viewW - len([]rune(out)); pad > 0 {
 			out += strings.Repeat(" ", pad)
 		}
-		b.WriteString(out)
+		b.WriteString(colorize(out))
 		b.WriteByte('\n')
 	}
 	b.WriteString(m.statusBar(r))

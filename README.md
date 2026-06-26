@@ -29,6 +29,9 @@ shrinks with the window.
 
 - **Renders as Unicode box-art.** No browser, no Chromium, no image files. Just
   characters your terminal already draws.
+- **Colors the structure.** Edges and arrowheads get a soft accent; label text
+  keeps your terminal foreground, so contrast stays right on any background. Set
+  `NO_COLOR` or pass `--no-color` to turn it off.
 - **Re-fits on resize.** Drag the window wider and the diagram spreads; make it
   narrow and the diagram compacts. The fit runs on every resize.
 - **Pages through a whole file.** One keypress moves to the next diagram, so a
